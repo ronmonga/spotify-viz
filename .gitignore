@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+env/
+
+# macOS
+.DS_Store
+
+# Personal/raw Spotify exports
+data/
+
+# Playground / old code
+playground.ipynb
+old/
+
+# Jupyter
+.ipynb_checkpoints/
+
+.vscode/
