@@ -14,6 +14,121 @@ uv sync
 
 UV reads `.python-version`, installs a UV-managed Python runtime when needed, creates an isolated `.venv`, and installs the exact versions recorded in `uv.lock`. This project is configured not to fall back to Conda or another system Python.
 
+## Important usage situations
+
+### Starting with a new Spotify export
+
+Point `datagetter.py` at the directory containing Spotify's JSON files. It validates the required columns, combines every JSON file, sorts the rows by timestamp, and writes an index-free CSV:
+
+```sh
+uv run python datagetter.py data/EXPORT_DIRECTORY \
+  --output data/listening.csv
+```
+
+### Getting a quick ranked summary
+
+`main.py` prints a ranking by song, album, artist, IP, or Spotify URI. Rankings can use total listening duration (`ms_played`) or the number of listening records (`count`):
+
+```sh
+# Top songs by listening time
+uv run python main.py data/listening.csv --group-by song --limit 25
+
+# Top artists by number of listening records
+uv run python main.py data/listening.csv \
+  --group-by artist \
+  --unit count \
+  --limit 25
+```
+
+### Comparing a specific date range
+
+Date-only end boundaries include the entire final day:
+
+```sh
+uv run python main.py data/listening.csv \
+  --start-date 2025-01-01 \
+  --end-date 2025-12-31 \
+  --group-by artist
+```
+
+### Including or excluding music
+
+Repeat a filter flag to accept alternatives. Prefix a value with `-` to exclude it; use the `--flag=-VALUE` form so the shell does not interpret the minus sign as another option:
+
+```sh
+# Hozier or Lorde
+uv run python main.py data/listening.csv \
+  --artist Hozier \
+  --artist Lorde
+
+# Everything except live albums and one artist
+uv run python main.py data/listening.csv \
+  --album=-Live \
+  --artist=-Hozier
+```
+
+The same pattern works with `--song`, `--album`, `--artist`, `--ip`, and `--uri`. Matching ignores case, accents, and punctuation.
+
+### Restricting analysis to Spotify tracks
+
+General listening totals retain podcast, local-media, and incomplete rows that have no track URI. Add `--tracks-only` when the analysis should use Spotify track records exclusively:
+
+```sh
+uv run python main.py data/listening.csv \
+  --tracks-only \
+  --group-by artist
+```
+
+### Building charts in Python or Jupyter
+
+Filter once with `methods.filter()` and pass the resulting DataFrame to the chart helpers:
+
+```python
+import pandas as pd
+
+import methods as m
+import spotify_viz as viz
+
+data = pd.read_csv("data/listening.csv")
+filtered = m.filter(
+    data,
+    start_date="2025-01-01",
+    end_date="2025-12-31",
+    filters={"artists": ["Hozier", "Lorde"]},
+)
+
+viz.top_songs(filtered, n=25)
+viz.top_albums(filtered, n=25)
+viz.top_artists(filtered, n=25)
+viz.time_series(filtered, freq="W")
+```
+
+These functions return Altair chart objects, which Jupyter displays automatically.
+
+### Viewing listening time in the correct timezone
+
+The listening heatmap converts timestamps before grouping them into local hours:
+
+```python
+viz.listening_heatmap(
+    filtered,
+    timezone="America/Los_Angeles",
+)
+```
+
+### Examining smoothed listening trends
+
+Use a rolling chart to reduce day-to-day noise. Windows can be `trailing`, `center`, or `forward`, and the frequency can be daily, weekly, or monthly:
+
+```python
+viz.rolling_time_series(
+    filtered,
+    window=30,
+    window_align="trailing",
+    freq="D",
+)
+```
+
 ## Notebook workflow
 
 Start JupyterLab inside the managed environment:
@@ -35,27 +150,11 @@ uv run jupyter lab
 
 The secondary CSV and excluded IP are optional. Environment variables keep machine-specific paths and personal identifiers out of Git history.
 
-## Common commands
+## Development commands
 
 ```sh
 # Run the test suite
 uv run pytest
-
-# Combine a directory of Spotify JSON exports into a sorted CSV
-uv run python datagetter.py data/EXPORT_DIRECTORY --output data/listening.csv
-
-# Print the top 25 artists from a CSV for a date range
-uv run python main.py data/listening.csv \
-  --start-date 2025-01-01 \
-  --end-date 2025-12-31 \
-  --group-by artist \
-  --limit 25
-
-# Filter the summary; repeat a flag for alternatives
-uv run python main.py data/listening.csv --artist Hozier --artist Lorde
-
-# Exclude a value by prefixing it with a minus sign
-uv run python main.py data/listening.csv --artist=-Hozier
 
 # Add a runtime dependency
 uv add PACKAGE
