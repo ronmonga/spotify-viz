@@ -97,5 +97,6 @@ def test_groupify_does_not_mutate_input_and_drops_invalid_timestamps(listening_d
 
     grouped = m.groupify(data, freq="D")
 
+    assert grouped.columns.tolist() == ["ts", "ms_played"]
     assert grouped["ms_played"].sum() == 9_000
     pd.testing.assert_frame_equal(data, original)

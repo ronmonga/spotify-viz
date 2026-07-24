@@ -21,6 +21,11 @@ FILTER_COLUMNS = {
     "uris": ("spotify_track_uri",),
 }
 
+FREQUENCY_ALIASES = {
+    "H": "h",
+    "M": "ME",
+}
+
 
 def ms_to_time(duration):
     if pd.isna(duration):
@@ -185,4 +190,10 @@ def groupify(input, *, freq = "W"):
     data = input.copy()
     data['ts'] = pd.to_datetime(data['ts'], format="mixed", utc=True, errors="coerce")
     data = data.dropna(subset=["ts"])
-    return data.groupby([pd.Grouper(key='ts', freq = freq)], as_index=False)['ms_played'].sum()
+    freq = FREQUENCY_ALIASES.get(freq, freq)
+    return (
+        data.groupby(pd.Grouper(key="ts", freq=freq))["ms_played"]
+        .sum()
+        .rename_axis("ts")
+        .reset_index()
+    )
