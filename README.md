@@ -156,6 +156,10 @@ The secondary CSV and excluded IP are optional. Environment variables keep machi
 # Run the test suite
 uv run pytest
 
+# Check code quality and formatting
+uv run ruff check .
+uv run ruff format --check .
+
 # Add a runtime dependency
 uv add PACKAGE
 

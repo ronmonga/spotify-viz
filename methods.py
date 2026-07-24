@@ -1,9 +1,8 @@
-import pandas as pd
 import math
 import re
 import unicodedata
 
-pd.set_option('display.max_columns', 500)
+import pandas as pd
 
 SQUASH_COLUMNS = {
     "song": ("master_metadata_track_name",),
@@ -75,6 +74,12 @@ def _partition_filter_values(values):
     return included, excluded
 
 
+def _matches_filter_values(cell_value, included, excluded):
+    positive_match = not included or any(fancy_compare(value, cell_value) for value in included)
+    exclusions_pass = all(fancy_compare(value, cell_value) for value in excluded)
+    return positive_match and exclusions_pass
+
+
 def _parse_date(value, *, is_end=False):
     try:
         parsed = pd.to_datetime(value, utc=True, errors="raise")
@@ -107,6 +112,7 @@ def fancy_compare(query, control, minimizer=_minimize):
     valid = query_min == control_min if exact else query_min in control_min
     return not valid if exclude else valid
 
+
 def squash(data, squasher, *, unit="ms_played"):
     if squasher not in SQUASH_COLUMNS:
         raise KeyError(f"Unknown squasher {squasher!r}. Use one of: {', '.join(SQUASH_COLUMNS)}")
@@ -125,13 +131,12 @@ def squash(data, squasher, *, unit="ms_played"):
             context_present, context
         ].astype(str)
         squasher = "_display_name"
-    if (unit == "count"):
-        data = data.rename(columns = {"ms_played": "count"})
+    if unit == "count":
+        data = data.rename(columns={"ms_played": "count"})
         data["count"] = 1
     result = data.groupby(squasher)[unit].sum().to_frame().sort_values(by=unit, ascending=False)
     result.index.name = SQUASH_COLUMNS[squasher_name][0]
     return result
-    
 
 
 def filter(
@@ -171,45 +176,43 @@ def filter(
         column = _first_existing_column(filtered, FILTER_COLUMNS[key])
         included, excluded = _partition_filter_values(values)
         match_mask = filtered[column].apply(
-            lambda cell_value: (
-                (not included or any(fancy_compare(value, cell_value) for value in included))
-                and all(fancy_compare(value, cell_value) for value in excluded)
-            )
+            _matches_filter_values,
+            args=(included, excluded),
         )
         filtered = filtered.loc[match_mask].copy()
 
     return filtered
-    
+
 
 def print_sq(data, *, num=15, total=True):
     if data.empty:
         print("No matching results.")
         return
 
-    unit, func = ("ms_played", ms_to_time) if "ms_played" in data.columns else ("count", lambda x: x)
-    if(total): print("\nTotal: ", func(int(data.sum().iloc[0]))) 
+    unit, func = (
+        ("ms_played", ms_to_time) if "ms_played" in data.columns else ("count", lambda value: value)
+    )
+    if total:
+        print("\nTotal: ", func(int(data.sum().iloc[0])))
     data = data.head(num).copy()
     data[unit] = data[unit].apply(lambda x: func(x))
     data = data.reset_index()
 
-    max_index = len(str(num+1))
+    max_index = len(str(num + 1))
     max_track = min(data.iloc[:, 0].astype(str).map(len).max(), 40)
     max_time = data[unit].map(str).map(len).max()
-    
-    fmt = '{{:{}}} {{:>{}}} {{:>{}}}'.format(max_index, max_track, max_time+2)
-    # print(fmt)
+
+    fmt = f"{{:{max_index}}} {{:>{max_track}}} {{:>{max_time + 2}}}"
 
     print(fmt.format("", "Name", unit))
 
     for i, row in data.iterrows():
-        print(fmt.format(i+1, str(row.iloc[0])[:max_track], row[unit]))
-        
-
+        print(fmt.format(i + 1, str(row.iloc[0])[:max_track], row[unit]))
 
 
 def groupify(input, *, freq="W", timezone="UTC"):
     data = input.copy()
-    data['ts'] = pd.to_datetime(data['ts'], format="mixed", utc=True, errors="coerce")
+    data["ts"] = pd.to_datetime(data["ts"], format="mixed", utc=True, errors="coerce")
     data = data.dropna(subset=["ts"])
     data["ts"] = data["ts"].dt.tz_convert(timezone)
     freq = FREQUENCY_ALIASES.get(freq, freq)

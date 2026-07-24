@@ -119,10 +119,12 @@ def listening_heatmap(
     )
 
     heatmap = base.mark_rect().encode(
-        color=alt.Color("visual_ms_played:Q").scale(
+        color=alt.Color("visual_ms_played:Q")
+        .scale(
             domain=[0, max_visual_ms],
             scheme=scheme,
-        ).legend(
+        )
+        .legend(
             title=f"Listening time (compressed above {m.ms_to_time(cap_ms)})",
             values=legend_values,
             labelExpr=legend_expr,
@@ -400,17 +402,6 @@ def _rolling_sum(series, *, window, window_align):
     return series.rolling(window=window, center=True, min_periods=window).sum()
 
 
-def _duration_expr(field):
-    return (
-        f'(floor((datum.{field} / 3600000)) < 10 ? "0" : "") + '
-        f'floor((datum.{field} / 3600000)) + ":" + '
-        f'(floor((datum.{field} / 60000) % 60) < 10 ? "0" : "") + '
-        f'floor((datum.{field} / 60000) % 60) + ":" + '
-        f'(floor((datum.{field} / 1000) % 60) < 10 ? "0" : "") + '
-        f'floor((datum.{field} / 1000) % 60)'
-    )
-
-
 def _compressed_legend(cap_ms, compression, max_ms):
     normal_ticks = [0, 15 * 60 * 1000, 30 * 60 * 1000, 45 * 60 * 1000, cap_ms]
     values = [tick for tick in normal_ticks if tick <= cap_ms]
@@ -422,6 +413,7 @@ def _compressed_legend(cap_ms, compression, max_ms):
         labels[visual_max] = m.ms_to_time(max_ms)
 
     label_expr = " : ".join(
-        [f"datum.value === {value} ? '{label}'" for value, label in labels.items()] + ["datum.label"]
+        [f"datum.value === {value} ? '{label}'" for value, label in labels.items()]
+        + ["datum.label"]
     )
     return values, label_expr

@@ -80,6 +80,4 @@ def test_heatmap_labels_the_selected_timezone(listening_data):
         timezone="America/Los_Angeles",
     ).to_dict()
 
-    assert spec["layer"][0]["encoding"]["x"]["title"] == (
-        "hour of day (America/Los_Angeles)"
-    )
+    assert spec["layer"][0]["encoding"]["x"]["title"] == ("hour of day (America/Los_Angeles)")

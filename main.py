@@ -5,7 +5,6 @@ import pandas as pd
 
 import methods as m
 
-
 FILTER_ARGUMENTS = {
     "album": "albums",
     "artist": "artists",
