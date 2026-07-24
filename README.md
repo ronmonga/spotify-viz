@@ -30,6 +30,22 @@ Open `plots.ipynb` and select the Python interpreter from `.venv`. Do not commit
 # Run the test suite
 uv run pytest
 
+# Combine a directory of Spotify JSON exports into a sorted CSV
+uv run python datagetter.py data/EXPORT_DIRECTORY --output data/listening.csv
+
+# Print the top 25 artists from a CSV for a date range
+uv run python main.py data/listening.csv \
+  --start-date 2025-01-01 \
+  --end-date 2025-12-31 \
+  --group-by artist \
+  --limit 25
+
+# Filter the summary; repeat a flag for alternatives
+uv run python main.py data/listening.csv --artist Hozier --artist Lorde
+
+# Exclude a value by prefixing it with a minus sign
+uv run python main.py data/listening.csv --artist=-Hozier
+
 # Add a runtime dependency
 uv add PACKAGE
 
@@ -39,8 +55,6 @@ uv add --dev PACKAGE
 # Refresh locked dependency versions intentionally
 uv lock --upgrade
 ```
-
-The current `main.py` and `datagetter.py` scripts still use hardcoded data paths. Refactoring them into path-driven command-line tools is the next cleanup step.
 
 ## Notebook output filtering
 
