@@ -1,89 +1,173 @@
 import pandas as pd
-import numpy as np
 import math
 import re
+import unicodedata
 
 pd.set_option('display.max_columns', 500)
 
+SQUASH_COLUMNS = {
+    "song": ("master_metadata_track_name",),
+    "album": ("master_metadata_album_album_name",),
+    "artist": ("master_metadata_album_artist_name",),
+    "ip": ("ip_addr", "ip_addr_decrypted"),
+    "uri": ("spotify_track_uri",),
+}
+
+FILTER_COLUMNS = {
+    "songs": ("master_metadata_track_name",),
+    "albums": ("master_metadata_album_album_name",),
+    "artists": ("master_metadata_album_artist_name",),
+    "ips": ("ip_addr", "ip_addr_decrypted"),
+    "uris": ("spotify_track_uri",),
+}
+
 
 def ms_to_time(duration):
+    if pd.isna(duration):
+        duration = 0
 
-    if (type(duration) == type("")):
-        duration = int(duration)
-    # milliseconds = math.floor((duration % 1000) / 100)
+    duration = int(duration)
     seconds = math.floor((duration / 1000) % 60)
     minutes = math.floor((duration / (1000 * 60)) % 60)
-    hours = math.floor((duration / (1000 * 60 * 60)) 
-    # % 24
-    )
-    # days = Math.floor(duration / (1000 * 60 * 60 * 24));
-    # days = days == 0 ? "" : days + " days + ";
-    hours = "0" + str(hours) if (hours < 10) else str(hours)
-    minutes =  "0" + str(minutes) if (minutes < 10) else str(minutes)
-    seconds = "0" + str(seconds) if (seconds < 10) else str(seconds)
-    return hours + ":" + minutes + ":" + seconds
-    #  + "." + str(milliseconds)
+    hours = math.floor(duration / (1000 * 60 * 60))
+
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 
-def fancy_compare(input, control, minimizer = lambda a: re.sub("[^a-z0-9\s]+", "", a.lower())):
-    # final = False
+def _minimize(value):
+    normalized = unicodedata.normalize("NFKD", str(value))
+    ascii_text = normalized.encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9\s]+", "", ascii_text.lower())
 
-    # for input in inputs:
-    valid = False
-    if ("*" in input):
-        if (minimizer(control) == minimizer(input)):
-            valid = True
-    else: 
-        if (minimizer(input) in minimizer(control)):
-            valid = True
-    if ("-" in input):
-        valid = not valid
-        
-        # final = final or valid
-    return valid
-    # return final 
+
+def _first_existing_column(data, column_names):
+    for column_name in column_names:
+        if column_name in data.columns:
+            return column_name
+    raise KeyError(f"None of these columns are present: {', '.join(column_names)}")
+
+
+def _normalize_filter_values(values):
+    if values is None:
+        return []
+    if isinstance(values, str):
+        values = [values]
+    return [str(value).strip() for value in values if value is not None and str(value).strip()]
+
+
+def _partition_filter_values(values):
+    included = [value for value in values if not value.startswith("-")]
+    excluded = [value for value in values if value.startswith("-")]
+    return included, excluded
+
+
+def _parse_date(value, *, is_end=False):
+    try:
+        parsed = pd.to_datetime(value, utc=True, errors="raise")
+    except pd.errors.OutOfBoundsDatetime:
+        if is_end:
+            return pd.Timestamp.max.tz_localize("UTC"), True
+        return pd.Timestamp.min.tz_localize("UTC"), True
+
+    date_only = isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)
+    if is_end and date_only:
+        return parsed + pd.Timedelta(1, unit="D"), False
+    return parsed, True
+
+
+def fancy_compare(query, control, minimizer=_minimize):
+    query = str(query)
+    exclude = query.startswith("-")
+    query = query[1:] if exclude else query
+    exact = "*" in query
+    query_min = minimizer(query)
+
+    if pd.isna(control):
+        return exclude and bool(query_min)
+
+    control_min = minimizer(control)
+
+    if not query_min:
+        return False
+
+    valid = query_min == control_min if exact else query_min in control_min
+    return not valid if exclude else valid
 
 def squash(data, squasher, *, unit="ms_played"):
-    poop = {"song": "master_metadata_track_name", "album": "master_metadata_album_album_name", "artist":"master_metadata_album_artist_name", "ip": "ip_addr", "uri": "spotify_track_uri"}
-    squasher = poop[squasher]
-    # data = data.drop(columns = np.setdiff1d(data.columns.values, [squasher, "ms_played"]))
-    print(data.columns)
-    data = data[[squasher, "ms_played"]]
+    if squasher not in SQUASH_COLUMNS:
+        raise KeyError(f"Unknown squasher {squasher!r}. Use one of: {', '.join(SQUASH_COLUMNS)}")
+    if unit not in {"ms_played", "count"}:
+        raise ValueError("unit must be one of: ms_played, count")
+
+    squasher = _first_existing_column(data, SQUASH_COLUMNS[squasher])
+    data = data[[squasher, "ms_played"]].dropna(subset=[squasher])
     if (unit == "count"):
         data = data.rename(columns = {"ms_played": "count"})
-        # print(data)
         data["count"] = 1
     return data.groupby(squasher).sum().sort_values(by=unit, ascending=False)
     
 
 
-def filter(data, *, filters={}, start_date="1990-01-01", end_date="3000-12-31"):
-    data = data.dropna(subset=["spotify_track_uri"])
-    print(start_date, end_date)
-    data = data.loc[(data["ts"] >= start_date) & (data["ts"] <= end_date)]
-    keys = ["artists", "songs", "albums", "ips", "start_time", "end_time"]
-    poop = {"songs": "master_metadata_track_name", "albums": "master_metadata_album_album_name", "artists":"master_metadata_album_artist_name", "ips": "ip_addr", "uris": "spotify_track_uri"}
-    for key in filters.keys():
-        if(any(filters[key])):
-            data = data[data[poop[key]].apply(lambda x: np.any(list(map(lambda y: fancy_compare(y, x), filters[key]))))]
-        # if not filters[key]:
-        #     filters[key] = [""]
-        # data = data[data["master_metadata_album_artist_name"].apply(lambda x: fancy_compare("taylor", x))]
+def filter(
+    data,
+    *,
+    filters=None,
+    start_date="1990-01-01",
+    end_date="3000-12-31",
+    tracks_only=False,
+):
+    """Filter listening history by date and metadata fields.
 
-    print(data.columns, "filter return")
-    return data
+    Positive values within one field are ORed together. Values prefixed with
+    ``-`` exclude matches and always act as vetoes. Rows without a track URI
+    are retained unless ``tracks_only`` is enabled explicitly.
+    """
+    filtered = data.copy()
+    if tracks_only and "spotify_track_uri" in filtered.columns:
+        filtered = filtered.dropna(subset=["spotify_track_uri"])
+
+    timestamps = pd.to_datetime(filtered["ts"], format="mixed", utc=True, errors="coerce")
+    start_ts, _ = _parse_date(start_date)
+    end_ts, end_is_inclusive = _parse_date(end_date, is_end=True)
+
+    date_mask = timestamps.ge(start_ts)
+    date_mask &= timestamps.le(end_ts) if end_is_inclusive else timestamps.lt(end_ts)
+    filtered = filtered.loc[date_mask].copy()
+
+    for key, values in (filters or {}).items():
+        if key not in FILTER_COLUMNS:
+            raise KeyError(f"Unknown filter {key!r}. Use one of: {', '.join(FILTER_COLUMNS)}")
+
+        values = _normalize_filter_values(values)
+        if not values:
+            continue
+
+        column = _first_existing_column(filtered, FILTER_COLUMNS[key])
+        included, excluded = _partition_filter_values(values)
+        match_mask = filtered[column].apply(
+            lambda cell_value: (
+                (not included or any(fancy_compare(value, cell_value) for value in included))
+                and all(fancy_compare(value, cell_value) for value in excluded)
+            )
+        )
+        filtered = filtered.loc[match_mask].copy()
+
+    return filtered
     
 
 def print_sq(data, *, num=15, total=True):
+    if data.empty:
+        print("No matching results.")
+        return
+
     unit, func = ("ms_played", ms_to_time) if "ms_played" in data.columns else ("count", lambda x: x)
     if(total): print("\nTotal: ", func(int(data.sum().iloc[0]))) 
-    data = data.head(num)
+    data = data.head(num).copy()
     data[unit] = data[unit].apply(lambda x: func(x))
-    # print(data.reset_index())
     data = data.reset_index()
 
     max_index = len(str(num+1))
-    max_track = min(data.iloc[:, 0].map(len).max(), 40)
+    max_track = min(data.iloc[:, 0].astype(str).map(len).max(), 40)
     max_time = data[unit].map(str).map(len).max()
     
     fmt = '{{:{}}} {{:>{}}} {{:>{}}}'.format(max_index, max_track, max_time+2)
@@ -91,19 +175,14 @@ def print_sq(data, *, num=15, total=True):
 
     print(fmt.format("", "Name", unit))
 
-    for i in range(num):
-        try:
-            print(fmt.format(i+1, data.iloc[:, 0][i][:max_track-1],  data.loc[i][unit]))
-        except:
-            print()
+    for i, row in data.iterrows():
+        print(fmt.format(i+1, str(row.iloc[0])[:max_track], row[unit]))
         
 
 
 
 def groupify(input, *, freq = "W"):
-
-    input['ts'] = pd.to_datetime(input['ts'])
-    grouped_data = input.groupby([pd.Grouper(key='ts', freq = freq)], as_index=False)['ms_played'].sum()
-
-    
-    return grouped_data
+    data = input.copy()
+    data['ts'] = pd.to_datetime(data['ts'], format="mixed", utc=True, errors="coerce")
+    data = data.dropna(subset=["ts"])
+    return data.groupby([pd.Grouper(key='ts', freq = freq)], as_index=False)['ms_played'].sum()
