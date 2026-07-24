@@ -90,6 +90,19 @@ def test_squash_rejects_unknown_units(listening_data):
         m.squash(listening_data, "artist", unit="minutes")
 
 
+@pytest.mark.parametrize("squasher", ["song", "album"])
+def test_squash_disambiguates_matching_names_by_artist(listening_data, squasher):
+    data = listening_data.iloc[:2].copy()
+    if squasher == "song":
+        data["master_metadata_track_name"] = "Shared Name"
+    else:
+        data["master_metadata_album_album_name"] = "Shared Name"
+
+    result = m.squash(data, squasher)
+
+    assert result.index.tolist() == ["Shared Name — Beta", "Shared Name — Alpha"]
+
+
 def test_groupify_does_not_mutate_input_and_drops_invalid_timestamps(listening_data):
     data = listening_data.copy()
     data.loc[0, "ts"] = "not-a-date"
@@ -100,3 +113,11 @@ def test_groupify_does_not_mutate_input_and_drops_invalid_timestamps(listening_d
     assert grouped.columns.tolist() == ["ts", "ms_played"]
     assert grouped["ms_played"].sum() == 9_000
     pd.testing.assert_frame_equal(data, original)
+
+
+def test_groupify_converts_to_requested_timezone_before_grouping():
+    data = pd.DataFrame({"ts": ["2025-01-01T01:00:00Z"], "ms_played": [1_000]})
+
+    grouped = m.groupify(data, freq="D", timezone="America/Los_Angeles")
+
+    assert grouped.loc[0, "ts"].isoformat() == "2024-12-31T00:00:00-08:00"

@@ -13,6 +13,11 @@ SQUASH_COLUMNS = {
     "uri": ("spotify_track_uri",),
 }
 
+SQUASH_CONTEXT_COLUMNS = {
+    "song": ("master_metadata_album_artist_name",),
+    "album": ("master_metadata_album_artist_name",),
+}
+
 FILTER_COLUMNS = {
     "songs": ("master_metadata_track_name",),
     "albums": ("master_metadata_album_album_name",),
@@ -50,6 +55,10 @@ def _first_existing_column(data, column_names):
         if column_name in data.columns:
             return column_name
     raise KeyError(f"None of these columns are present: {', '.join(column_names)}")
+
+
+def _optional_existing_column(data, column_names):
+    return next((column for column in column_names if column in data.columns), None)
 
 
 def _normalize_filter_values(values):
@@ -104,12 +113,24 @@ def squash(data, squasher, *, unit="ms_played"):
     if unit not in {"ms_played", "count"}:
         raise ValueError("unit must be one of: ms_played, count")
 
-    squasher = _first_existing_column(data, SQUASH_COLUMNS[squasher])
-    data = data[[squasher, "ms_played"]].dropna(subset=[squasher])
+    squasher_name = squasher
+    squasher = _first_existing_column(data, SQUASH_COLUMNS[squasher_name])
+    context = _optional_existing_column(data, SQUASH_CONTEXT_COLUMNS.get(squasher_name, ()))
+    selected_columns = [squasher, "ms_played"] + ([context] if context else [])
+    data = data[selected_columns].dropna(subset=[squasher]).copy()
+    if context:
+        context_present = data[context].notna() & data[context].astype(str).str.strip().ne("")
+        data["_display_name"] = data[squasher].astype(str)
+        data.loc[context_present, "_display_name"] += " — " + data.loc[
+            context_present, context
+        ].astype(str)
+        squasher = "_display_name"
     if (unit == "count"):
         data = data.rename(columns = {"ms_played": "count"})
         data["count"] = 1
-    return data.groupby(squasher).sum().sort_values(by=unit, ascending=False)
+    result = data.groupby(squasher)[unit].sum().to_frame().sort_values(by=unit, ascending=False)
+    result.index.name = SQUASH_COLUMNS[squasher_name][0]
+    return result
     
 
 
@@ -186,10 +207,11 @@ def print_sq(data, *, num=15, total=True):
 
 
 
-def groupify(input, *, freq = "W"):
+def groupify(input, *, freq="W", timezone="UTC"):
     data = input.copy()
     data['ts'] = pd.to_datetime(data['ts'], format="mixed", utc=True, errors="coerce")
     data = data.dropna(subset=["ts"])
+    data["ts"] = data["ts"].dt.tz_convert(timezone)
     freq = FREQUENCY_ALIASES.get(freq, freq)
     return (
         data.groupby(pd.Grouper(key="ts", freq=freq))["ms_played"]

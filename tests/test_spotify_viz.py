@@ -72,3 +72,14 @@ def test_public_chart_helpers_generate_valid_altair_specs(listening_data):
 
     for chart in charts:
         assert "$schema" in chart.to_dict()
+
+
+def test_heatmap_labels_the_selected_timezone(listening_data):
+    spec = viz.listening_heatmap(
+        listening_data,
+        timezone="America/Los_Angeles",
+    ).to_dict()
+
+    assert spec["layer"][0]["encoding"]["x"]["title"] == (
+        "hour of day (America/Los_Angeles)"
+    )

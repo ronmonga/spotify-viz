@@ -97,8 +97,9 @@ def listening_heatmap(
     cap_ms=60 * 60 * 1000,
     over_cap_compression=0.08,
     mark_outliers=True,
+    timezone="UTC",
 ):
-    grouped = m.groupify(data, freq=freq)
+    grouped = m.groupify(data, freq=freq, timezone=timezone)
     grouped = _time_label_frame(grouped)
     grouped["over_cap"] = grouped["ms_played"] > cap_ms
     grouped["visual_ms_played"] = grouped["ms_played"].where(
@@ -113,7 +114,7 @@ def listening_heatmap(
     legend_values, legend_expr = _compressed_legend(cap_ms, over_cap_compression, max_ms)
 
     base = alt.Chart(grouped).encode(
-        x=alt.X("hoursminutes(ts):O").title("hour of day"),
+        x=alt.X("hoursminutes(ts):O").title(f"hour of day ({timezone})"),
         y=alt.Y(y).title("date"),
     )
 
