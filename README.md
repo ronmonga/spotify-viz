@@ -24,6 +24,17 @@ uv run jupyter lab
 
 Open `plots.ipynb` and select the Python interpreter from `.venv`. Do not commit notebook outputs or personal identifiers such as IP addresses.
 
+The notebook reads `data/albin.csv` by default. Override its local inputs without editing tracked cells:
+
+```sh
+export SPOTIFY_DATA_CSV=data/listening.csv
+export SPOTIFY_SECONDARY_DATA_CSV=data/other-listening.csv
+export SPOTIFY_EXCLUDED_IP=192.0.2.1
+uv run jupyter lab
+```
+
+The secondary CSV and excluded IP are optional. Environment variables keep machine-specific paths and personal identifiers out of Git history.
+
 ## Common commands
 
 ```sh
