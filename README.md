@@ -1,87 +1,38 @@
-# Spotify listening analysis
+# Spotify Listening History Analysis
 
-This project analyzes personal Spotify extended streaming-history exports with pandas and Altair. Project dependencies and the Python environment are managed with [uv](https://docs.astral.sh/uv/).
+This project contains visualization tools for exploring a Spotify Extended Streaming History
+export. Spotify lets you request this data from the privacy page of your account, and I thought it
+would be a lot of fun to peruse a lifetime of listening habits.
 
-Raw Spotify exports and generated data files belong under `data/`, which is intentionally ignored by Git.
+This was one of the first projects I built to teach myself the basics of data visualization and
+simple analysis. Much later, I revisited it with AI-assisted development tools to refactor and
+clean it up, make the analysis more reliable, and make the project a little easier to grab and use
+from GitHub.
 
-## Setup
+The project can combine Spotify's JSON export files, filter the resulting history, print ranked
+summaries, and build interactive [Altair](https://altair-viz.github.io/) charts of top songs,
+albums, artists, and listening patterns over time.
 
-Install uv, then create the project environment and install the locked runtime and development dependencies:
+## Getting your listening history
 
-```sh
-uv sync
-```
+Request **Extended Streaming History** from Spotify's account privacy page. Unlike the shorter
+recent-history export, this package describes streams from the lifetime of the account and includes
+timestamps, listening duration, track metadata, and other contextual fields. Spotify documents the
+export in [Understanding your data](https://support.spotify.com/article/understanding-your-data/).
 
-UV reads `.python-version`, installs a UV-managed Python runtime when needed, creates an isolated `.venv`, and installs the exact versions recorded in `uv.lock`. This project is configured not to fall back to Conda or another system Python.
-
-## Important usage situations
-
-### Starting with a new Spotify export
-
-Point `datagetter.py` at the directory containing Spotify's JSON files. It validates the required columns, combines every JSON file, sorts the rows by timestamp, and writes an index-free CSV:
-
-```sh
-uv run python datagetter.py data/EXPORT_DIRECTORY \
-  --output data/listening.csv
-```
-
-### Getting a quick ranked summary
-
-`main.py` prints a ranking by song, album, artist, IP, or Spotify URI. Rankings can use total listening duration (`ms_played`) or the number of listening records (`count`):
+After downloading and unzipping the export, combine its JSON files into one sorted CSV:
 
 ```sh
-# Top songs by listening time
-uv run python main.py data/listening.csv --group-by song --limit 25
-
-# Top artists by number of listening records
-uv run python main.py data/listening.csv \
-  --group-by artist \
-  --unit count \
-  --limit 25
+python datagetter.py path/to/spotify-export --output data/listening.csv
 ```
 
-### Comparing a specific date range
+The `data/` directory is ignored by Git. Keep the raw export private: Spotify history can contain
+IP addresses, device information, and other personal data.
 
-Date-only end boundaries include the entire final day:
+## Visualizing the data
 
-```sh
-uv run python main.py data/listening.csv \
-  --start-date 2025-01-01 \
-  --end-date 2025-12-31 \
-  --group-by artist
-```
-
-### Including or excluding music
-
-Repeat a filter flag to accept alternatives. Prefix a value with `-` to exclude it; use the `--flag=-VALUE` form so the shell does not interpret the minus sign as another option:
-
-```sh
-# Hozier or Lorde
-uv run python main.py data/listening.csv \
-  --artist Hozier \
-  --artist Lorde
-
-# Everything except live albums and one artist
-uv run python main.py data/listening.csv \
-  --album=-Live \
-  --artist=-Hozier
-```
-
-The same pattern works with `--song`, `--album`, `--artist`, `--ip`, and `--uri`. Matching ignores case, accents, and punctuation.
-
-### Restricting analysis to Spotify tracks
-
-General listening totals retain podcast, local-media, and incomplete rows that have no track URI. Add `--tracks-only` when the analysis should use Spotify track records exclusively:
-
-```sh
-uv run python main.py data/listening.csv \
-  --tracks-only \
-  --group-by artist
-```
-
-### Building charts in Python or Jupyter
-
-Filter once with `methods.filter()` and pass the resulting DataFrame to the chart helpers:
+Load the CSV with pandas, then use `methods.filter()` to select the part of the history you want to
+explore:
 
 ```python
 import pandas as pd
@@ -90,93 +41,100 @@ import methods as m
 import spotify_viz as viz
 
 data = pd.read_csv("data/listening.csv")
-filtered = m.filter(
+
+listening = m.filter(
     data,
-    start_date="2025-01-01",
-    end_date="2025-12-31",
+    start_date="2024-01-01",
+    end_date="2024-12-31",
     filters={"artists": ["Hozier", "Lorde"]},
-)
-
-viz.top_songs(filtered, n=25)
-viz.top_albums(filtered, n=25)
-viz.top_artists(filtered, n=25)
-viz.time_series(filtered, freq="W")
-```
-
-These functions return Altair chart objects, which Jupyter displays automatically.
-
-### Viewing listening time in the correct timezone
-
-The listening heatmap converts timestamps before grouping them into local hours:
-
-```python
-viz.listening_heatmap(
-    filtered,
-    timezone="America/Los_Angeles",
+    tracks_only=True,
 )
 ```
 
-### Examining smoothed listening trends
+Multiple values for one field are treated as alternatives, so this example includes either artist.
+Filters are case-, accent-, and punctuation-insensitive. Prefix a value with `-` to exclude it, such
+as `filters={"artists": ["-Hozier"]}`. Available filter fields are `songs`, `albums`, `artists`,
+`ips`, and `uris`.
 
-Use a rolling chart to reduce day-to-day noise. Windows can be `trailing`, `center`, or `forward`, and the frequency can be daily, weekly, or monthly:
+Each visualization function accepts a pandas DataFrame and returns an Altair chart:
+
+| Function | What it shows | Example |
+| --- | --- | --- |
+| `top_songs()` | The tracks with the most total listening time | `viz.top_songs(listening, n=25)` |
+| `top_albums()` | The albums with the most total listening time | `viz.top_albums(listening, n=20)` |
+| `top_artists()` | The artists with the most total listening time | `viz.top_artists(listening, n=20)` |
+| `listening_heatmap()` | Listening time by date and hour of day | `viz.listening_heatmap(listening, timezone="America/Los_Angeles")` |
+| `time_series()` | Listening time grouped into regular periods | `viz.time_series(listening, freq="W")` |
+| `rolling_time_series()` | A smoothed moving total that makes longer trends easier to see | `viz.rolling_time_series(listening, window=30, freq="D")` |
+
+Jupyter displays these chart objects automatically. They can also be saved as standalone interactive
+HTML files:
 
 ```python
-viz.rolling_time_series(
-    filtered,
+chart = viz.rolling_time_series(
+    listening,
     window=30,
     window_align="trailing",
     freq="D",
 )
+chart.save("listening-trend.html")
 ```
 
-## Notebook workflow
+For `time_series()` and `rolling_time_series()`, `freq` can be daily (`"D"`), weekly (`"W"`), or
+monthly (`"M"`). A rolling window can be aligned as `"trailing"`, `"center"`, or `"forward"`.
 
-Start JupyterLab inside the managed environment:
+## Command-line summaries
+
+`main.py` provides a quick text summary without opening a notebook. It can rank songs, albums,
+artists, IP addresses, or Spotify URIs by total listening time:
 
 ```sh
+python main.py data/listening.csv --group-by song --limit 25
+```
+
+It can also rank by the number of listening records, restrict the dates, and apply the same metadata
+filters used by the Python API:
+
+```sh
+python main.py data/listening.csv \
+  --start-date 2024-01-01 \
+  --end-date 2024-12-31 \
+  --group-by artist \
+  --unit count \
+  --artist Hozier \
+  --artist Lorde \
+  --tracks-only
+```
+
+Repeat `--song`, `--album`, `--artist`, `--ip`, or `--uri` to include alternatives. To exclude a
+match, prefix it with a minus sign and use the `--option=-VALUE` form, for example
+`--artist=-Hozier`.
+
+## The notebook
+
+[`plots.ipynb`](plots.ipynb) is my playground for this project. It contains experiments and examples
+rather than a polished walkthrough, but it gives a rough idea of how the filtering and visualization
+functions can be combined in a real analysis. Set the primary input without editing the notebook:
+
+```sh
+SPOTIFY_DATA_CSV=data/listening.csv jupyter lab
+```
+
+## Running the project
+
+The code targets Python 3.12. Its small runtime stack is pandas, NumPy, and Altair; JupyterLab is only
+needed for the notebook. Use whichever Python environment manager you prefer and install the
+dependencies listed in `pyproject.toml`. If you already use uv, the complete setup is simply:
+
+```sh
+uv sync
 uv run jupyter lab
 ```
 
-Open `plots.ipynb` and select the Python interpreter from `.venv`. Do not commit notebook outputs or personal identifiers such as IP addresses.
+The main files are:
 
-The notebook reads `data/albin.csv` by default. Override its local inputs without editing tracked cells:
-
-```sh
-export SPOTIFY_DATA_CSV=data/listening.csv
-export SPOTIFY_SECONDARY_DATA_CSV=data/other-listening.csv
-export SPOTIFY_EXCLUDED_IP=192.0.2.1
-uv run jupyter lab
-```
-
-The secondary CSV and excluded IP are optional. Environment variables keep machine-specific paths and personal identifiers out of Git history.
-
-## Development commands
-
-```sh
-# Run the test suite
-uv run pytest
-
-# Check code quality and formatting
-uv run ruff check .
-uv run ruff format --check .
-
-# Add a runtime dependency
-uv add PACKAGE
-
-# Add a development-only dependency
-uv add --dev PACKAGE
-
-# Refresh locked dependency versions intentionally
-uv lock --upgrade
-```
-
-## Notebook output filtering
-
-This repository uses `nbstripout` as a Git clean filter. After `uv sync`, configure the repository-local filter if it is not already present:
-
-```sh
-git config --local filter.nbstripout.clean "uv run --locked nbstripout"
-git config --local filter.nbstripout.smudge cat
-git config --local filter.nbstripout.required true
-git config --local diff.ipynb.textconv "uv run --locked nbstripout -t"
-```
+- `datagetter.py` — combines and validates Spotify's JSON files.
+- `methods.py` — filtering, ranking, grouping, and time-formatting helpers.
+- `spotify_viz.py` — the reusable Altair visualization functions.
+- `main.py` — the command-line ranked-summary interface.
+- `plots.ipynb` — exploratory analysis and chart experiments.
