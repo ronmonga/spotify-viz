@@ -1,5 +1,7 @@
 # Spotify Listening History Analysis
 
+Disclaimer: This readme is unfortunately currently AI-generated, I will hopefully go in and rewrite it soon.
+
 This project contains visualization tools for exploring a Spotify Extended Streaming History
 export. Spotify lets you request this data from the privacy page of your account, and I thought it
 would be a lot of fun to peruse a lifetime of listening habits.
